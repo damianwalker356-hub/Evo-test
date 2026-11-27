@@ -163,6 +163,17 @@ namespace Keiwando.Evolution {
                     },
                     new SettingControl {
                         type = SettingControlType.Toggle,
+                        name = "Reinforcement Learning",
+                        toggleValue = delegate () { return simulationSettings.ReinforcementLearningEnabled; },
+                        onToggleValueChanged = delegate (bool isOn) {
+                            var settings = simulationSettings;
+                            settings.ReinforcementLearningEnabled = isOn;
+                            simulationSettings = settings;
+                        },
+                        tooltip = SettingsTooltips.REINFORCEMENT_LEARNING
+                    },
+                    new SettingControl {
+                        type = SettingControlType.Toggle,
                         name = "Simulate In Batches",
                         toggleValue = delegate () { return simulationSettings.SimulateInBatches; },
                         onToggleValueChanged = delegate (bool isOn) {
@@ -539,6 +550,7 @@ Climb up a staircase.
 Fly as high as possible and avoid touching the ground for as long as possible.
 "; 
     public static string KEEP_BEST_CREATURES = "When this option is enabled, the two best creatures of a simulation run are copied to the next generation without any modifications (no recombination or mutation).";
+    public static string REINFORCEMENT_LEARNING = "When enabled, creatures explore with stochastic actions and update their neural networks using the episode fitness reward. This learning is combined with the existing selection, recombination, and mutation between generations.";
     public static string SIMULATE_IN_BATCHES =  "Instead of simulating all of the creatures of one generation at once, you have the option to simulate them in smaller batches. This will be easier on the CPU but it will also take a longer amount of time to finish simulating each generation.";
     public static string BATCH_SIZE = "The number of creatures of the same generation to simulate at once.\nEnable \"Simulate in Batches\" to edit this value.";
     public static string SELECTION_ALGORITHM = @"<size=20><b>Selection Algorithm</b></size>

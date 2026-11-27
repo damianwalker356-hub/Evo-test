@@ -15,6 +15,8 @@ namespace Keiwando.Evolution {
 
 		public struct Solution {
 			public IChromosomeEncodable<float[]> Encodable;
+			public FeedForwardNetwork Network;
+			public FeedForwardNetwork.PolicyGradientSample[] PolicyGradientSamples;
 			public CreatureStats Stats;
 			public int NumberOfNetworkOutputs;
 			public CreatureRecorder Recorder;
@@ -291,6 +293,8 @@ namespace Keiwando.Evolution {
 					var creature = batch[j];
 					solutions[solutionIndex++] = new Solution() { 
 						Encodable = creature.brain.Network,
+						Network = creature.brain.Network,
+						PolicyGradientSamples = creature.brain.GetPolicyGradientSamples(),
 						Stats = creature.GetStatistics(this.Settings.SimulationTime),
 						NumberOfNetworkOutputs = creature.brain.Network.NumberOfOutputs,
 						Recorder = creature.recorder
@@ -321,6 +325,32 @@ namespace Keiwando.Evolution {
 		}
 
 		private void EvaluateSolutions(Solution[] solutions) {
+
+			if (Settings.ReinforcementLearningEnabled && solutions.Length > 0) {
+				float averageFitness = 0f;
+				for (int i = 0; i < solutions.Length; i++) {
+					averageFitness += solutions[i].Stats.unclampedFitness;
+				}
+				averageFitness /= solutions.Length;
+
+				for (int i = 0; i < solutions.Length; i++) {
+					var solution = solutions[i];
+					if (solution.PolicyGradientSamples.Length == 0) {
+						continue;
+					}
+
+					float advantage = solution.Stats.unclampedFitness - averageFitness;
+					foreach (var sample in solution.PolicyGradientSamples) {
+						sample.Advantage = advantage;
+					}
+					solution.Network.TrainPolicyGradient(
+						solution.PolicyGradientSamples,
+						Brain.POLICY_STANDARD_DEVIATION,
+						Brain.POLICY_LEARNING_RATE
+					);
+					solutions[i] = solution;
+				}
+			}
 
 			SortGenerationByFitness(solutions);
 
@@ -437,7 +467,13 @@ namespace Keiwando.Evolution {
 				AddObjectiveTracker(Settings.Objective, creature);
 				brain = AddBrainComponent(brainType, creature);
 			}
-			brain.Init(NetworkSettings, creature.muscles.ToArray(), this.uniqueMusclesContext, chromosome);
+			brain.Init(
+				NetworkSettings,
+				creature.muscles.ToArray(),
+				this.uniqueMusclesContext,
+				chromosome,
+				Settings.ReinforcementLearningEnabled
+			);
 			
 			creature.brain = brain;
 		}

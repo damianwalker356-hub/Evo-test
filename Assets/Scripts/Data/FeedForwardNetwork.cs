@@ -1,7 +1,21 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 
 public class FeedForwardNetwork: IChromosomeEncodable<string>, IChromosomeEncodable<float[]> {
+
+    public class PolicyGradientSample {
+        public float[] Inputs { get; private set; }
+        public float[] Actions { get; private set; }
+        public float[] Means { get; private set; }
+        public float Advantage { get; set; }
+
+        internal PolicyGradientSample(float[] inputs, float[] actions, float[] means) {
+            Inputs = inputs;
+            Actions = actions;
+            Means = means;
+        }
+    }
 
     private struct Constants {
         public static float MIN_WEIGHT = -3.0f;
@@ -110,6 +124,134 @@ public class FeedForwardNetwork: IChromosomeEncodable<string>, IChromosomeEncoda
         }
 
         return result;
+    }
+
+    public static float[] SamplePolicyActions(float[] means, float standardDeviation) {
+        if (standardDeviation <= 0f) {
+            throw new ArgumentOutOfRangeException(nameof(standardDeviation));
+        }
+
+        var actions = new float[means.Length];
+        for (int i = 0; i < means.Length; i++) {
+            float firstRandom = Math.Max(UnityEngine.Random.value, 0.000001f);
+            float secondRandom = UnityEngine.Random.value;
+            float normalSample = (float)(Math.Sqrt(-2.0 * Math.Log(firstRandom))
+                * Math.Cos(2.0 * Math.PI * secondRandom));
+            actions[i] = Math.Max(0f, Math.Min(1f, means[i] + standardDeviation * normalSample));
+        }
+        return actions;
+    }
+
+    public PolicyGradientSample CapturePolicyGradientSample(float[] actions) {
+        return CapturePolicyGradientSample(actions, CalculateOutputs());
+    }
+
+    public PolicyGradientSample CapturePolicyGradientSample(float[] actions, float[] means) {
+        if (actions == null || means == null || actions.Length != NumberOfOutputs || means.Length != NumberOfOutputs) {
+            throw new ArgumentException("Policy actions and means must match the network output count.");
+        }
+
+        return new PolicyGradientSample(
+            (float[])Inputs.Clone(),
+            (float[])actions.Clone(),
+            (float[])means.Clone()
+        );
+    }
+
+    public void TrainPolicyGradient(
+        IList<PolicyGradientSample> samples,
+        float standardDeviation,
+        float learningRate
+    ) {
+        if (standardDeviation <= 0f) {
+            throw new ArgumentOutOfRangeException(nameof(standardDeviation));
+        }
+        if (learningRate < 0f) {
+            throw new ArgumentOutOfRangeException(nameof(learningRate));
+        }
+        if (samples == null || samples.Count == 0 || learningRate == 0f) {
+            return;
+        }
+
+        var weightGradients = new float[weights.Length][][];
+        for (int layer = 0; layer < weights.Length; layer++) {
+            weightGradients[layer] = new float[weights[layer].Length][];
+            for (int input = 0; input < weights[layer].Length; input++) {
+                weightGradients[layer][input] = new float[weights[layer][input].Length];
+            }
+        }
+
+        int samplesWithAdvantage = 0;
+        float variance = standardDeviation * standardDeviation;
+        foreach (PolicyGradientSample sample in samples) {
+            if (sample == null || sample.Advantage == 0f) {
+                continue;
+            }
+            if (sample.Inputs.Length != NumberOfInputs
+                || sample.Actions.Length != NumberOfOutputs
+                || sample.Means.Length != NumberOfOutputs) {
+                throw new ArgumentException("Policy-gradient samples must match this network's input and output counts.");
+            }
+
+            var activations = new float[weights.Length + 1][];
+            activations[0] = sample.Inputs;
+            for (int layer = 0; layer < weights.Length; layer++) {
+                activations[layer + 1] = new float[layerSizes[layer + 1]];
+                for (int output = 0; output < layerSizes[layer + 1]; output++) {
+                    float sum = 0f;
+                    for (int input = 0; input < layerSizes[layer]; input++) {
+                        sum += weights[layer][input][output] * activations[layer][input];
+                    }
+                    activations[layer + 1][output] = Sigmoid(sum);
+                }
+            }
+
+            var deltas = new float[weights.Length][];
+            int outputLayer = weights.Length - 1;
+            deltas[outputLayer] = new float[layerSizes[outputLayer + 1]];
+            for (int output = 0; output < deltas[outputLayer].Length; output++) {
+                float mean = sample.Means[output];
+                float score = (sample.Actions[output] - mean) / variance;
+                deltas[outputLayer][output] = sample.Advantage * score * mean * (1f - mean);
+            }
+
+            for (int layer = outputLayer - 1; layer >= 0; layer--) {
+                deltas[layer] = new float[layerSizes[layer + 1]];
+                for (int node = 0; node < deltas[layer].Length; node++) {
+                    float propagatedDelta = 0f;
+                    for (int nextNode = 0; nextNode < deltas[layer + 1].Length; nextNode++) {
+                        propagatedDelta += deltas[layer + 1][nextNode] * weights[layer + 1][node][nextNode];
+                    }
+                    float activation = activations[layer + 1][node];
+                    deltas[layer][node] = propagatedDelta * activation * (1f - activation);
+                }
+            }
+
+            for (int layer = 0; layer < weights.Length; layer++) {
+                for (int input = 0; input < weights[layer].Length; input++) {
+                    for (int output = 0; output < weights[layer][input].Length; output++) {
+                        weightGradients[layer][input][output] += deltas[layer][output] * activations[layer][input];
+                    }
+                }
+            }
+            samplesWithAdvantage++;
+        }
+
+        if (samplesWithAdvantage == 0) {
+            return;
+        }
+
+        float gradientScale = learningRate / samplesWithAdvantage;
+        for (int layer = 0; layer < weights.Length; layer++) {
+            for (int input = 0; input < weights[layer].Length; input++) {
+                for (int output = 0; output < weights[layer][input].Length; output++) {
+                    weights[layer][input][output] = Math.Max(Constants.MIN_WEIGHT, Math.Min(
+                        Constants.MAX_WEIGHT,
+                        weights[layer][input][output] + gradientScale * weightGradients[layer][input][output]
+                    ));
+                }
+            }
+        }
     }
 
     public string ToBinaryString() {

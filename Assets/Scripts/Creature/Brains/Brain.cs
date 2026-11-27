@@ -16,6 +16,9 @@ namespace Keiwando.Evolution {
 	[RequireComponent(typeof(Creature))]
 	abstract public class Brain : MonoBehaviour {
 
+		internal const float POLICY_STANDARD_DEVIATION = 0.15f;
+		internal const float POLICY_LEARNING_RATE = 0.01f;
+
 		public FeedForwardNetwork Network { get; protected set; }
 
 		abstract public int NumberOfInputs { get; }
@@ -29,6 +32,9 @@ namespace Keiwando.Evolution {
 		private int[] muscleToOutputIndex;
 
 		private Muscle[] muscles;
+		private readonly List<FeedForwardNetwork.PolicyGradientSample> policyGradientSamples =
+			new List<FeedForwardNetwork.PolicyGradientSample>();
+		private bool reinforcementLearningEnabled;
 
 		protected Creature creature;
 
@@ -88,14 +94,26 @@ namespace Keiwando.Evolution {
       };
     }
 
-		public void Init(NeuralNetworkSettings settings, Muscle[] muscles, UniqueMusclesContext uniqueMusclesContext, float[] chromosome = null) {
+		public void Init(
+			NeuralNetworkSettings settings,
+			Muscle[] muscles,
+			UniqueMusclesContext uniqueMusclesContext,
+			float[] chromosome = null,
+			bool reinforcementLearningEnabled = false
+		) {
 
 			this.muscles = muscles;
 			this.muscleToOutputIndex = new int[muscles.Length];
 			this.numberOfUniqueMuscleIds = uniqueMusclesContext.numberOfUniqueMuscleIds;
       this.muscleToOutputIndex = uniqueMusclesContext.muscleToOutputIndex;
+			this.reinforcementLearningEnabled = reinforcementLearningEnabled;
+			this.policyGradientSamples.Clear();
 
 			this.Network = new FeedForwardNetwork(NumberOfInputs, NumberOfOutputs, settings, chromosome);
+		}
+
+		public FeedForwardNetwork.PolicyGradientSample[] GetPolicyGradientSamples() {
+			return policyGradientSamples.ToArray();
 		}
 
 		virtual public void FixedUpdate() {
@@ -104,6 +122,11 @@ namespace Keiwando.Evolution {
 				
 				UpdateInputs();
 				var outputs = Network.CalculateOutputs();
+				if (reinforcementLearningEnabled) {
+					float[] means = outputs;
+					outputs = FeedForwardNetwork.SamplePolicyActions(means, POLICY_STANDARD_DEVIATION);
+					policyGradientSamples.Add(Network.CapturePolicyGradientSample(outputs, means));
+				}
 				ApplyOutputs(outputs);
 			}
 		}

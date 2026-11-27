@@ -56,6 +56,11 @@ public struct SimulationSettings {
 	/// </summary>
 	public MutationAlgorithm MutationAlgorithm;
 
+	/// <summary>
+	/// Whether policies should also learn from episode rewards using policy gradients.
+	/// </summary>
+	public bool ReinforcementLearningEnabled;
+
 
 	public static readonly SimulationSettings Default = new SimulationSettings() {
 		Objective = Objective.Running,
@@ -67,7 +72,8 @@ public struct SimulationSettings {
 		MutationRate = 0.5f,
 		SelectionAlgorithm = SelectionAlgorithm.RankProportional,
 		RecombinationAlgorithm = RecombinationAlgorithm.OnePointCrossover,
-		MutationAlgorithm = MutationAlgorithm.Global
+		MutationAlgorithm = MutationAlgorithm.Global,
+		ReinforcementLearningEnabled = false
 	};
 
 	public SimulationSettings(Objective objective) {
@@ -82,6 +88,7 @@ public struct SimulationSettings {
 		this.SelectionAlgorithm = Default.SelectionAlgorithm;
 		this.RecombinationAlgorithm = Default.RecombinationAlgorithm;
 		this.MutationAlgorithm = Default.MutationAlgorithm;
+		this.ReinforcementLearningEnabled = Default.ReinforcementLearningEnabled;
 	}
 
 	#region Encode & Decode
@@ -102,6 +109,7 @@ public struct SimulationSettings {
 		writer.Write((byte)this.SelectionAlgorithm);
 		writer.Write((byte)this.RecombinationAlgorithm);
 		writer.Write((byte)this.MutationAlgorithm);
+		writer.Write(this.ReinforcementLearningEnabled);
 
 		writer.WriteBlockLengthToOffset(dataLengthOffset);
 	}
@@ -121,6 +129,8 @@ public struct SimulationSettings {
 		SelectionAlgorithm selectionAlgorithm = (SelectionAlgorithm)reader.ReadByte();
 		RecombinationAlgorithm recombinationAlgorithm = (RecombinationAlgorithm)reader.ReadByte();
 		MutationAlgorithm mutationAlgorithm = (MutationAlgorithm)reader.ReadByte();
+		bool reinforcementLearningEnabled = reader.BaseStream.Position < byteAfterData
+			&& reader.ReadBoolean();
 
 		reader.BaseStream.Seek(byteAfterData, SeekOrigin.Begin);
 
@@ -134,7 +144,8 @@ public struct SimulationSettings {
 			MutationRate = mutationRate,
 			SelectionAlgorithm = selectionAlgorithm,
 			RecombinationAlgorithm = recombinationAlgorithm,
-			MutationAlgorithm = mutationAlgorithm
+			MutationAlgorithm = mutationAlgorithm,
+			ReinforcementLearningEnabled = reinforcementLearningEnabled
 		};
 	}
 
@@ -149,6 +160,7 @@ public struct SimulationSettings {
 		public const string SelectionAlgorithm = "selectionAlgorithm";
 		public const string RecombinationAlgorithm = "recombinationAlgorithm";
 		public const string MutationAlgorithm = "mutationAlgorithm";
+		public const string ReinforcementLearningEnabled = "reinforcementLearningEnabled";
 	}
 
 	public JObject Encode() {
@@ -164,6 +176,7 @@ public struct SimulationSettings {
 		json[CodingKey.SelectionAlgorithm] = (int)this.SelectionAlgorithm;
 		json[CodingKey.RecombinationAlgorithm] = (int)this.RecombinationAlgorithm;
 		json[CodingKey.MutationAlgorithm] = (int)this.MutationAlgorithm;
+		json[CodingKey.ReinforcementLearningEnabled] = this.ReinforcementLearningEnabled;
 
 		return json;
 	}
@@ -192,6 +205,9 @@ public struct SimulationSettings {
 		settings.SelectionAlgorithm = (SelectionAlgorithm)json[CodingKey.SelectionAlgorithm].ToInt();
 		settings.RecombinationAlgorithm = (RecombinationAlgorithm)json[CodingKey.RecombinationAlgorithm].ToInt();
 		settings.MutationAlgorithm = (MutationAlgorithm)json[CodingKey.MutationAlgorithm].ToInt();
+		if (json.ContainsKey(CodingKey.ReinforcementLearningEnabled)) {
+			settings.ReinforcementLearningEnabled = json[CodingKey.ReinforcementLearningEnabled].ToBool();
+		}
 
 		return settings;
 	}
